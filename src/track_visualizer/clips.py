@@ -7,12 +7,14 @@ submit is marked with `phase = "submit"` and `may_be_billed`, so the batch guard
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .mischief import ClientOptions, MischiefError, download, poll, submit
+from .music import not_sent
 from .plan import ClipJob
 
 
@@ -48,6 +50,9 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: Bill, log: Path, opts:
     """Makes one mischief clip. The job is saved as soon as the submit returns, so an
     interrupted run resumes polling on the next start instead of paying again."""
     pending = out.with_suffix(".job.json")
+    if not (opts.api_key or os.environ.get("OPENROUTER_API_KEY")):
+        # Checked here, not left to submit(): without it the clip would be marked as possibly billed and blocked.
+        raise not_sent("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
     started = time.monotonic()
     if pending.exists():
         job_obj = json.loads(pending.read_text())  # paid for in an earlier run: not added to this run's bill

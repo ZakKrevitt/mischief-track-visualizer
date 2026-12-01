@@ -33,6 +33,13 @@ from dataclasses import dataclass
 
 from .mischief import OPENROUTER_BASE_URL, USER_AGENT, MischiefError
 
+
+def not_sent(message: str) -> MischiefError:
+    """An error raised before any request left this machine: free, and not a paid call to log."""
+    err = MischiefError(message)
+    err.sent = False
+    return err
+
 MUSIC_MODELS = {
     "clip": "google/lyria-3-clip-preview",
     "pro": "google/lyria-3-pro-preview",
@@ -55,12 +62,12 @@ def generate_track(prompt: str, size: str = "clip", seed: int | None = None, api
                    base_url: str = OPENROUTER_BASE_URL, audio_format: str | None = None,
                    pcm_rate: int = 48_000, pcm_channels: int = 2) -> Track:
     if size not in MUSIC_MODELS:
-        raise MischiefError(f"size must be one of {', '.join(MUSIC_MODELS)}, got {size}.")
+        raise not_sent(f"size must be one of {', '.join(MUSIC_MODELS)}, got {size}.")
     if not prompt.strip():
-        raise MischiefError("A music prompt is required.")
+        raise not_sent("A music prompt is required.")
     key = api_key or os.environ.get("OPENROUTER_API_KEY")
     if not key:
-        raise MischiefError("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
+        raise not_sent("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
     body: dict = {
         "model": MUSIC_MODELS[size],
         "messages": [{"role": "user", "content": prompt}],
