@@ -2,7 +2,9 @@
 
 Describe a track, or bring your own, and get a 16:9 music video cut on the beat. A chat model writes the music prompt, Lyria 3 makes a 30 second track, the chat model listens to what came back (tempo, brightness, where it gets loud) and plans 4 to 6 stills, an image model draws them, [tbc/mischief-1](https://openrouter.ai/tbc/mischief-1) animates them into short clips, and ffmpeg cuts every clip on the kick. All on one OpenRouter key.
 
-<!-- DEMO: the first paid run adds the test-run cut here. -->
+![The test-run cut: one still, one mischief clip, cut on the beat of a Lyria track](media/test-run.gif)
+
+The GIF has no sound: watch [media/test-run.mp4](media/test-run.mp4). It is `visualizer test-run`, the smallest paid run: one still and one clip, so the clip repeats. A full run uses 5 stills and 20 clips.
 
 A 30 second video from 5 stills and 20 clips costs about $1.04. You can run the whole pipeline for free first with `--mock`.
 
