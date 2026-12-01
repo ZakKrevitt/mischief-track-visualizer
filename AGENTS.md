@@ -47,7 +47,7 @@ Override the director with `CHAT_MODEL` in `.env`.
 
 - Image to video only, and every clip needs a prompt: that is why the stills exist.
 - 16:9 only; other shapes are centre-cropped. 3 or 5 s, 16 fps, no audio, no `last_frame`, seed not repeatable.
-- Download links expire 24 hours after a job finishes.
+- Download links expire 24 hours after a job finishes. Only a 410 (or a passed `expires_at`, which `download()` reports as 410) drops a finished clip's job file; a 404 alone can be brief, so it keeps the file and the next run downloads the same job.
 
 ## Extending
 
