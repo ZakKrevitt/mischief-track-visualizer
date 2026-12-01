@@ -21,6 +21,7 @@ import numpy as np
 
 from .beats import Analysis, Window
 from .mischief import OPENROUTER_BASE_URL, USER_AGENT, MischiefError
+from .music import not_sent
 
 CHAT_MODEL = "google/gemini-3.5-flash-lite"
 # Per token, from GET /api/v1/models on 2026-12-01. Used only when usage.cost is missing.
@@ -50,7 +51,7 @@ def chat_json(system: str, user: str, api_key: str | None = None, base_url: str 
     """One chat call that must return a JSON object. Paid (a fraction of a cent); never retried."""
     key = api_key or os.environ.get("OPENROUTER_API_KEY")
     if not key:
-        raise MischiefError("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
+        raise not_sent("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
     model = model or chat_model()
     body = {
         "model": model,

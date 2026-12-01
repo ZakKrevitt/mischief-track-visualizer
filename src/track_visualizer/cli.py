@@ -399,7 +399,10 @@ class Run:
                cost_usd: float | None = None, **log) -> None:
         """Every paid call that failed still gets a log line, and goes on the bill when it may have been
         charged: a clear 4xx rejection is free; a 5xx, a dropped connection or a reply without the
-        thing asked for may not be."""
+        thing asked for may not be. An error raised before anything was sent (no key, empty prompt)
+        cost nothing and gets no line."""
+        if getattr(err, "sent", True) is False:
+            return
         if possibly_billed is None:
             status = getattr(err, "status", None)
             possibly_billed = not (status is not None and 400 <= status < 500)

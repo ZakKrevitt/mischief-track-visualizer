@@ -241,3 +241,49 @@ def test_stream_parser_reads_audio_in_content_parts():
     lines = [f"data: {json.dumps({'choices': [{'delta': {'content': [{'type': 'text', 'text': '<instrumental>'}, {'type': 'output_audio', 'output_audio': {'data': data}}]}}]})}\n".encode(), b"data: [DONE]\n"]
     chunks, text, _ = parse_stream(lines)
     assert chunks == [data] and text == "<instrumental>"
+
+
+def test_no_key_is_not_logged_or_billed_as_a_paid_call(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert cli.main(["make", DESC, "--name", "demo", "--stills", "4", "--clips", "4", "--length", "8"]) == 1
+    out = capsys.readouterr()
+    assert "OPENROUTER_API_KEY is not set" in out.err
+    assert not (project() / "runs.jsonl").exists()  # nothing was sent, so nothing was paid or logged
+    assert "estimated" not in out.out
+
+
+def test_a_clip_with_no_key_is_not_blocked_as_possibly_billed(tmp_path, monkeypatch):
+    from track_visualizer.clips import Bill, make_clip
+    from track_visualizer.mischief import ClientOptions, MischiefError
+    from track_visualizer.plan import ClipJob
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    still = tmp_path / "s.jpg"
+    still.write_bytes(b"\xff\xd8\xff\xe0 not really a jpeg")
+    out = tmp_path / "clip.mp4"
+    bill = Bill()
+    with pytest.raises(MischiefError, match="OPENROUTER_API_KEY") as err:
+        make_clip(ClipJob(still, "push in", 3, "480p", 0), still, out, bill, tmp_path / "runs.jsonl", ClientOptions())
+    assert getattr(err.value, "sent", True) is False
+    assert not out.with_suffix(".unknown").exists() and bill.total_usd == 0
+
+
+@needs_ffmpeg
+def test_a_job_saved_before_a_crash_is_resumed_not_resubmitted(fake, monkeypatch):
+    from track_visualizer import clips
+    f = fake()
+    real_poll = clips.poll
+    dropped = []
+
+    def drop_first(job, opts):
+        if not dropped:
+            dropped.append(job["id"])
+            raise ConnectionError("connection dropped after submit")
+        return real_poll(job, opts)
+
+    monkeypatch.setattr(clips, "poll", drop_first)
+    assert run() == 0  # the other 5 clips are cut; the dropped one is left for the next run
+    assert f.count("video") == 6 and len(list((project() / "clips").glob("*.job.json"))) == 1
+    assert run() == 0  # the saved job is polled and downloaded, not submitted again
+    assert f.count("video") == 6
+    assert not list((project() / "clips").glob("*.job.json"))

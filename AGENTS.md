@@ -39,7 +39,7 @@ Override the director with `CHAT_MODEL` in `.env`.
 - Check every chat reply before anything paid depends on it.
 - Save a clip's job to `<key>.job.json` the moment the submit returns. A submit that fails with a 5xx or network error may have started a paid job: it goes on the bill as an estimate, and `<key>.unknown` blocks that clip until the user deletes the file. A 4xx at submit is free.
 - At most 3 clips in flight. Stop the batch when `BatchGuard.failed(err)` says so: 401, 402 or 403 (or no key); 3 submit failures in a row from 5xx, network or 429; or 5 possibly billed submit failures in the batch.
-- Print the cost and wall time of every call and the run's total; mark estimates. Log every paid call to `projects/<name>/runs.jsonl`, failed ones too, with `status: "failed"` and `possibly_billed` (false only for a clear 4xx refusal or a job that ended failed, cancelled or expired).
+- Print the cost and wall time of every call and the run's total; mark estimates. Log every paid call to `projects/<name>/runs.jsonl`, failed ones too, with `status: "failed"` and `possibly_billed` (false only for a clear 4xx refusal or a job that ended failed, cancelled or expired). An error raised before anything is sent (no key, empty prompt) is marked with `music.not_sent` and gets no line and no bill entry. A clip checks for the key itself, because `submit()` would otherwise fail without a status and the clip would be blocked as possibly billed.
 - The key comes from `OPENROUTER_API_KEY` in `.env`. The clients only send it to openrouter.ai.
 - Scenes must not ask for text, real people, brands or named artworks; the style line must not name an artist.
 

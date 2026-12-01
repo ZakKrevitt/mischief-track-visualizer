@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .mischief import OPENROUTER_BASE_URL, USER_AGENT, MischiefError, to_image_url
+from .music import not_sent
 
 IMAGE_MODEL = "google/gemini-3-pro-image"
 IMAGE_PRICE_USD = 0.14  # estimate per image at 16:9; the real cost is read from usage.cost
@@ -38,7 +39,7 @@ def generate_still(prompt: str, refs: list[Path] | None = None, model: str = IMA
                    api_key: str | None = None, base_url: str = OPENROUTER_BASE_URL) -> Still:
     key = api_key or os.environ.get("OPENROUTER_API_KEY")
     if not key:
-        raise MischiefError("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
+        raise not_sent("OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.")
     content: list[dict] = [{"type": "text", "text": prompt}]
     for ref in refs or []:
         content.append({"type": "image_url", "image_url": {"url": to_image_url(ref)}})
