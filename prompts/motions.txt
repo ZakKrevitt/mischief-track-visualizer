@@ -1,0 +1,8 @@
+# Fallback motion prompts, used only when the visual plan leaves a scene without usable motions.
+# Describe the camera move and what moves, not what the image already shows.
+Slow push in while the subject rises and its glow pulses.
+Stars streak past as the camera drifts upward.
+Gentle orbit to the right, halftone shimmer across the subject.
+Quick zoom out revealing the starfield around the subject.
+Handheld camera bouncing to a steady beat, light flaring on the edges.
+Tilt up from the bottom of the frame to the subject's glowing head.

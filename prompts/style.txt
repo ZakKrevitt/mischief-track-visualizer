@@ -1,0 +1,8 @@
+# The shared style for every still. {scene} is replaced by each scene from the visual plan.
+# Pass --style "..." to pin another style, or --style auto to let the chat model write one.
+Wide 16:9 hand-drawn digital poster illustration in the manner of a contemporary gig poster or zine print.
+Scene: {scene}
+Confident ink linework of even weight, flat cel shading in two or three tones, halftone dot grain in the shadows, risograph-like texture with colours printed slightly off-register.
+Palette: the subject glows neon magenta against a deep black starfield, with hot pink, cobalt, crimson, teal and violet; a soft neon bloom around the brightest edges.
+One bold subject in the middle third of the frame, simple background of stars, nebula wisps or a horizon line.
+No text, no lettering, no logos, no signature.
