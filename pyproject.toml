@@ -1,0 +1,28 @@
+[project]
+name = "mischief-track-visualizer"
+version = "0.1.0"
+description = "A description or a track in, a 16:9 music video cut on the beat out, made with tbc/mischief-1 on OpenRouter"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+  "librosa>=0.10",
+  "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+visualizer = "track_visualizer.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
