@@ -7,7 +7,7 @@ Notes for coding agents working in this repo or copying parts of it into another
 A command-line tool: a description or a track in, a 16:9 music video cut on the beat out. It is one of the mischief starter kits, written in Python because librosa does the beat tracking. It grew out of [mischief-beat-cutter](https://github.com/ZakKrevitt/mischief-beat-cutter), which needs your own photos; this one plans and draws the pictures from the music.
 
 - `src/track_visualizer/mischief.py` is beat-cutter's port of the template's `src/mischief.ts`, copied byte for byte (its `USER_AGENT` still says `mischief-beat-cutter`). Change it in the template first, then port it.
-- `beats.py`, `plan.py`, `render.py`, `music.py` and `stills.py` are beat-cutter's, unchanged. Fixes to them belong in beat-cutter too.
+- `beats.py`, `plan.py`, `render.py` and `stills.py` are beat-cutter's, unchanged. `music.py` is beat-cutter's plus `NoAudioError` and audio read from content parts (see below). Fixes to them belong in beat-cutter too.
 - New here: `director.py` (the chat model's jobs and their checks), `guard.py` (the batch guard), `clips.py` (beat-cutter's clip maker, now marking submit failures for the guard), `fake.py` and `cli.py`.
 
 ## The models
@@ -39,7 +39,7 @@ Override the director with `CHAT_MODEL` in `.env`.
 - Check every chat reply before anything paid depends on it.
 - Save a clip's job to `<key>.job.json` the moment the submit returns. A submit that fails with a 5xx or network error may have started a paid job: it goes on the bill as an estimate, and `<key>.unknown` blocks that clip until the user deletes the file. A 4xx at submit is free.
 - At most 3 clips in flight. Stop the batch when `BatchGuard.failed(err)` says so: 401, 402 or 403 (or no key); 3 submit failures in a row from 5xx, network or 429; or 5 possibly billed submit failures in the batch.
-- Print the cost and wall time of every call and the run's total; mark estimates. Log every paid call to `projects/<name>/runs.jsonl`.
+- Print the cost and wall time of every call and the run's total; mark estimates. Log every paid call to `projects/<name>/runs.jsonl`, failed ones too, with `status: "failed"` and `possibly_billed` (false only for a clear 4xx refusal or a job that ended failed, cancelled or expired).
 - The key comes from `OPENROUTER_API_KEY` in `.env`. The clients only send it to openrouter.ai.
 - Scenes must not ask for text, real people, brands or named artworks; the style line must not name an artist.
 
@@ -60,4 +60,4 @@ Override the director with `CHAT_MODEL` in `.env`.
 ## What broke or surprised
 
 - The plan cache key has to include the track's features, not only the description: the same description over a new track should get new pictures.
-- Add what the first paid run shows.
+- First paid attempt (2026-12-01): Lyria 3 answered the director's music prompt with only the text `<instrumental>` and no audio (in beat-cutter it had sent that text with the audio). The kit raised the error but logged nothing, though the call was probably billed. Now `NoAudioError` carries the reported cost, the text and the shape of each stream event (keys only), all of it goes into `runs.jsonl`, and the run stops with "run the same command again". It is deliberately not retried automatically: the call may have been billed, and rerunning the command is the retry (it pays for nothing else twice). The parser also reads audio from `content` parts now, in case the audio moved there.

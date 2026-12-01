@@ -191,3 +191,53 @@ def test_test_run_makes_one_still_and_one_clip(fake, capsys):
     assert "bill: $0.194 this run" in capsys.readouterr().out
     for name in ("test-run.mp4", "test-run.gif", "test-run-still.jpg", "test-run-clip.mp4", "test-run-track.wav"):
         assert (Path("media") / name).exists(), name
+
+
+@needs_ffmpeg
+def test_text_only_music_reply_is_logged_billed_and_not_retried(fake, capsys):
+    f = fake(fail={"music": ["no-audio"]})
+    assert run() == 1
+    assert f.count("music") == 1  # never retried automatically
+    assert f.count("image") == 0 and f.count("video") == 0
+    out = capsys.readouterr()
+    assert "only the text '<instrumental>'" in out.err and "Run the same command again" in out.err
+    assert "bill: $0.040 this run" in out.out  # the chat ($0.0004) and the reported $0.04
+    log = [json.loads(line) for line in (project() / "runs.jsonl").read_text().splitlines()]
+    failed = [e for e in log if e.get("status") == "failed"]
+    assert len(failed) == 1 and failed[0]["kind"] == "track" and failed[0]["possibly_billed"] is True
+    assert failed[0]["cost_usd"] == 0.04 and failed[0]["text"] == "<instrumental>"
+    assert failed[0]["stream_shapes"]
+
+    # Running again asks once more, reuses the music prompt, and carries on.
+    assert run() == 0
+    assert paid(f) == {"chat": 2, "music": 2, "image": 4, "video": 6}
+
+
+@needs_ffmpeg
+def test_every_failed_paid_call_gets_a_log_line(fake):
+    f = fake(fail={"image": [500], "video": [503]})
+    run()
+    log = [json.loads(line) for line in (project() / "runs.jsonl").read_text().splitlines()]
+    failed = [e for e in log if e.get("status") == "failed"]
+    kinds = sorted(e["kind"] for e in failed)
+    assert kinds == ["clip", "still"]
+    assert all(e["possibly_billed"] is True for e in failed)
+    assert f.count("image") == 4  # the failed still is not retried; the other 3 are made
+
+
+@needs_ffmpeg
+def test_a_refused_call_is_logged_as_not_billed(fake, capsys):
+    fake(fail={"chat": [401]})
+    assert run() == 1
+    log = [json.loads(line) for line in (project() / "runs.jsonl").read_text().splitlines()]
+    assert log == [log[0]] and log[0]["possibly_billed"] is False and log[0]["kind"] == "music"
+    assert "bill: $0.000" in capsys.readouterr().out
+
+
+def test_stream_parser_reads_audio_in_content_parts():
+    import base64
+    from track_visualizer.music import parse_stream
+    data = base64.b64encode(b"ID3audio").decode()
+    lines = [f"data: {json.dumps({'choices': [{'delta': {'content': [{'type': 'text', 'text': '<instrumental>'}, {'type': 'output_audio', 'output_audio': {'data': data}}]}}]})}\n".encode(), b"data: [DONE]\n"]
+    chunks, text, _ = parse_stream(lines)
+    assert chunks == [data] and text == "<instrumental>"

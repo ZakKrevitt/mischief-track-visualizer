@@ -31,7 +31,7 @@ from .clips import Bill, append_log, make_clip
 from .guard import BatchGuard, should_stop_batch
 from .mischief import (FRAME_SIZES, OPENROUTER_BASE_URL, ClientOptions, MischiefError, estimate_cost_usd,
                        map_with_concurrency)
-from .music import MUSIC_PRICE_USD, PcmLengthError, generate_track
+from .music import MUSIC_PRICE_USD, NoAudioError, PcmLengthError, generate_track
 from .plan import ClipJob, file_digest, plan_cut
 from .stills import IMAGE_MODEL, IMAGE_PRICE_USD, generate_still
 
@@ -214,12 +214,17 @@ class Run:
             t = generate_track(prompt, "clip", api_key=self.api.api_key, base_url=self.api.base_url)
         except PcmLengthError as err:
             raw.write_bytes(err.data)
-            self.bill.add(MUSIC_PRICE_USD["clip"], estimated=True)
-            append_log(self.log, {"kind": "music", "file": raw.name, "cost_usd": None, "note": "length check failed"})
+            self.failed("track", MUSIC_PRICE_USD["clip"], err, possibly_billed=True, file=raw.name)
             raise MischiefError(f"{err} The paid audio is kept as {raw}.") from None
-        except MischiefError as err:
-            if err.status is None or err.status >= 500:
-                self.bill.add(MUSIC_PRICE_USD["clip"], estimated=True)  # a dropped stream may still be billed
+        except NoAudioError as err:
+            # Not retried: the call may have been billed. Running the command again is the retry,
+            # and it pays for nothing else twice.
+            self.failed("track", MUSIC_PRICE_USD["clip"], err, possibly_billed=True, cost_usd=err.cost_usd,
+                        text=err.text[:200], stream_shapes=err.shapes[:12])
+            raise MischiefError(f"{err} It may have been billed (about ${MUSIC_PRICE_USD['clip']:.2f}, see "
+                                f"{self.log}). Run the same command again to ask once more.") from None
+        except Exception as err:
+            self.failed("track", MUSIC_PRICE_USD["clip"], err)
             raise
         out = stem.with_suffix(f".{t.ext}")
         out.write_bytes(t.audio)
@@ -284,11 +289,10 @@ class Run:
                 raise MischiefError("skipped: an earlier request was refused (see above)")
             try:
                 s = generate_still(prompt, None, model, api_key=self.api.api_key, base_url=self.api.base_url)
-            except MischiefError as err:
+            except Exception as err:
                 if should_stop_batch(err):
                     stop.set()
-                if err.status is None or err.status >= 500:
-                    self.bill.add(IMAGE_PRICE_USD, estimated=True)  # no clear answer: it may have been charged
+                self.failed(f"still {i}", IMAGE_PRICE_USD, err, model=model, file=out.name)
                 raise
             raw = folder / f".{key}.{s.ext}"
             raw.write_bytes(s.image)
@@ -335,6 +339,9 @@ class Run:
             try:
                 make_clip(job, job.photo, out, self.bill, self.log, self.api.opts)
             except Exception as err:
+                append_log(self.log, {"kind": "clip", "status": "failed", "key": job.key, "prompt": job.prompt,
+                                      "possibly_billed": clip_possibly_billed(err),
+                                      "estimated_cost_usd": job.estimated_cost_usd, "error": str(err)[:300]})
                 if guard.failed(err):
                     print(f"  stopping the batch after: {err}", file=sys.stderr)
                 raise
@@ -375,9 +382,8 @@ class Run:
     def chat(self, what: str, system: str, user: str) -> director.ChatReply:
         try:
             reply = director.chat_json(system, user, api_key=self.api.api_key, base_url=self.api.base_url)
-        except MischiefError as err:
-            if err.status is None or err.status >= 500:
-                self.bill.add(director.CHAT_ESTIMATE_USD, estimated=True)
+        except Exception as err:
+            self.failed(what, director.CHAT_ESTIMATE_USD, err, model=director.chat_model())
             raise
         self.charge(what, reply.cost_usd, reply.estimated_cost_usd, reply.wall_time_s, model=reply.model)
         return reply
@@ -389,6 +395,19 @@ class Run:
         append_log(self.log, {"kind": what.split()[0], "cost_usd": cost, "estimated_cost_usd": estimate,
                               "wall_time_s": round(wall_s, 1), **log})
 
+    def failed(self, what: str, estimate: float, err: BaseException, possibly_billed: bool | None = None,
+               cost_usd: float | None = None, **log) -> None:
+        """Every paid call that failed still gets a log line, and goes on the bill when it may have been
+        charged: a clear 4xx rejection is free; a 5xx, a dropped connection or a reply without the
+        thing asked for may not be."""
+        if possibly_billed is None:
+            status = getattr(err, "status", None)
+            possibly_billed = not (status is not None and 400 <= status < 500)
+        if possibly_billed:
+            self.bill.add(estimate if cost_usd is None else cost_usd, estimated=cost_usd is None)
+        append_log(self.log, {"kind": what.split()[0], "status": "failed", "possibly_billed": possibly_billed,
+                              "cost_usd": cost_usd, "estimated_cost_usd": estimate, "error": str(err)[:300], **log})
+
     def stop(self, step: str) -> int:
         self.done = f"stopped after the {step} step (--until {step}). Run without --until to carry on; nothing is paid twice."
         return 0
@@ -399,6 +418,16 @@ class Run:
         spent = "$0 (mock: nothing was sent to OpenRouter)" if self.api.mock else self.bill.describe()
         print(f"bill: {spent} this run, wall time {time.monotonic() - self.started:.0f} s. "
               f"Every paid call is logged in {self.log}.")
+
+
+def clip_possibly_billed(err: BaseException) -> bool:
+    """Free only when the submit was clearly refused or the job ended failed, cancelled or expired."""
+    if getattr(err, "phase", None) == "submit":
+        return bool(getattr(err, "may_be_billed", False))
+    job = getattr(err, "job", None)
+    if isinstance(job, dict) and job.get("status") in ("failed", "cancelled", "expired"):
+        return False
+    return not str(err).startswith("skipped:")
 
 
 def plan_jobs(plan: director.VisualPlan, stills: list[Path | None], count: int, duration: int,

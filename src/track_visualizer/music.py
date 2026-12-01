@@ -91,7 +91,11 @@ def generate_track(prompt: str, size: str = "clip", seed: int | None = None, api
         raw = err.read().decode(errors="replace")
         raise MischiefError(f"OpenRouter {err.code} on music request: {raw[:500]}", status=err.code, body=raw) from None
     if not chunks:
-        raise MischiefError(f"The music model returned no audio. Text it sent: {text[:300] or '(none)'}")
+        # Seen on 2026-12-01: a stream with only the text "<instrumental>" and no audio. It may
+        # still be billed, so the error carries the cost (if sent) and what the stream held.
+        raise NoAudioError(f"The music model sent no audio, only the text {text[:200]!r}." if text
+                           else "The music model sent no audio and no text.", text=text, cost_usd=cost,
+                           shapes=_shapes)
     raw = decode_chunks(chunks)
     audio, ext = to_audio_file(raw)
     if ext == "pcm":
@@ -99,6 +103,9 @@ def generate_track(prompt: str, size: str = "clip", seed: int | None = None, api
         check_pcm_length(raw, pcm_rate, pcm_channels, size)
     return Track(audio=audio, ext=ext, text=text, cost_usd=cost, estimated_cost_usd=MUSIC_PRICE_USD[size],
                  wall_time_s=time.monotonic() - started, model=MUSIC_MODELS[size])
+
+
+_shapes: list[str] = []
 
 
 def parse_stream(lines) -> tuple[list[str], str, float | None]:
@@ -122,7 +129,9 @@ def parse_stream(lines) -> tuple[list[str], str, float | None]:
             if data == "[DONE]":
                 break
             payloads.append(json.loads(data))
+    _shapes.clear()
     for payload in payloads:
+        _shapes.append(_shape(payload))
         if "error" in payload:
             raise MischiefError(f"Music generation failed: {payload['error'].get('message', payload['error'])}")
         for choice in payload.get("choices") or []:
@@ -132,8 +141,19 @@ def parse_stream(lines) -> tuple[list[str], str, float | None]:
                 chunks.append(audio["data"])
             elif isinstance(audio, str):
                 chunks.append(audio)
-            if isinstance(part.get("content"), str):
-                text.append(part["content"])
+            content = part.get("content")
+            if isinstance(content, str):
+                text.append(content)
+            elif isinstance(content, list):  # content parts: some providers put audio here
+                for item in content:
+                    if not isinstance(item, dict):
+                        continue
+                    if isinstance(item.get("text"), str):
+                        text.append(item["text"])
+                    for key in ("audio", "output_audio", "input_audio"):
+                        inner = item.get(key)
+                        if isinstance(inner, dict) and inner.get("data"):
+                            chunks.append(inner["data"])
         usage = payload.get("usage") or {}
         if isinstance(usage.get("cost"), (int, float)):
             cost = float(usage["cost"])
@@ -189,6 +209,28 @@ def check_pcm_length(data: bytes, rate: int, channels: int, size: str) -> None:
     raise PcmLengthError(
         f"The headerless audio is {seconds:.1f} s as {rate} Hz x{channels}, outside the expected {lo:.0f} to {hi:.0f} s. "
         f"Other readings: {options}.", data)
+
+
+class NoAudioError(MischiefError):
+    """A reply with no audio in it. Carries the text, the reported cost (None if not sent) and
+    the shape of each stream event (keys only, no data), so the cause can be found later."""
+
+    def __init__(self, message: str, text: str = "", cost_usd: float | None = None, shapes: list[str] | None = None):
+        super().__init__(message)
+        self.text = text
+        self.cost_usd = cost_usd
+        self.shapes = list(shapes or [])
+
+
+def _shape(value, depth: int = 0) -> str:
+    """The keys of a stream event, nested, with values left out: safe to save and share."""
+    if depth > 5:
+        return "..."
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{k}:{_shape(v, depth + 1)}" for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + (_shape(value[0], depth + 1) if value else "") + "]"
+    return type(value).__name__
 
 
 class PcmLengthError(MischiefError):

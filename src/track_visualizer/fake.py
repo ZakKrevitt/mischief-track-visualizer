@@ -8,7 +8,7 @@ the same code path as the paid one:
   video  the async video API; the clip is a local zoom over the submitted still
 
 Failures can be injected per kind: FakeOpenRouter(fail={"video": [503, 503]}) answers the
-first two video submits with 503.
+first two video submits with 503. {"music": ["no-audio"]} sends Lyria's text-only reply.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ def plan_reply(system: str) -> dict:
 
 
 class FakeOpenRouter:
-    def __init__(self, fail: dict[str, list[int]] | None = None, costs: dict[str, float] | None = None,
+    def __init__(self, fail: dict[str, list] | None = None, costs: dict[str, float] | None = None,
                  chat=None, music_bpm: float = 124.0):
         self.fail = {k: list(v) for k, v in (fail or {}).items()}
         self.costs = dict(REAL_COSTS if costs is None else costs)
@@ -138,6 +138,8 @@ class FakeOpenRouter:
                     fake.calls.append({"kind": kind, "body": body})
                     queue = fake.fail.get(kind)
                     status = queue.pop(0) if queue else 200
+                if status == "no-audio":  # Lyria's text-only reply, seen on 2026-12-01
+                    return fake._music_text_only(self)
                 if status != 200:
                     return self._send(status, {"error": {"message": f"fake {status}"}})
                 getattr(fake, f"_{kind}")(self, body)
@@ -200,6 +202,13 @@ class FakeOpenRouter:
             lines.append(f"data: {json.dumps({'choices': [{'delta': {'audio': {'data': chunk}}}]})}\n\n".encode())
         lines.append(f"data: {json.dumps({'choices': [], 'usage': {'cost': self.costs['music']}})}\n\n".encode())
         lines.append(b"data: [DONE]\n\n")
+        h._send(200, b"".join(lines), "text/event-stream")
+
+    def _music_text_only(self, h):
+        lines = [b": OPENROUTER PROCESSING\n\n",
+                 f"data: {json.dumps({'choices': [{'delta': {'content': '<instrumental>'}}]})}\n\n".encode(),
+                 f"data: {json.dumps({'choices': [], 'usage': {'cost': self.costs['music']}})}\n\n".encode(),
+                 b"data: [DONE]\n\n"]
         h._send(200, b"".join(lines), "text/event-stream")
 
     def _image(self, h, body):
