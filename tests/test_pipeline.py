@@ -287,3 +287,25 @@ def test_a_job_saved_before_a_crash_is_resumed_not_resubmitted(fake, monkeypatch
     assert run() == 0  # the saved job is polled and downloaded, not submitted again
     assert f.count("video") == 6
     assert not list((project() / "clips").glob("*.job.json"))
+
+
+@needs_ffmpeg
+def test_a_brief_404_on_download_keeps_the_job_and_never_resubmits(fake, monkeypatch):
+    from track_visualizer import clips
+    from track_visualizer.mischief import MischiefError
+    f = fake()
+    real_download = clips.download
+    failed = []
+
+    def fail_first(job, opts):
+        if not failed:
+            failed.append(job["id"])
+            raise MischiefError("OpenRouter 404 on GET /content: not found", status=404, job=job)
+        return real_download(job, opts)
+
+    monkeypatch.setattr(clips, "download", fail_first)
+    run()
+    assert f.count("video") == 6 and len(list((project() / "clips").glob("*.job.json"))) == 1  # still resumable
+    assert run() == 0  # the same job is downloaded, not paid for again
+    assert f.count("video") == 6
+    assert not list((project() / "clips").glob("*.job.json"))
