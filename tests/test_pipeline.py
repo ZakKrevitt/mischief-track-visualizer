@@ -52,6 +52,7 @@ def test_description_to_video_pays_each_step_once(fake, capsys):
     # 2 chats at $0.0004, $0.04 track, 4 stills at $0.138, 6 clips at $0.015
     assert "bill: $0.683 this run" in out
     assert "still 1: $0.1380" in out
+    assert "clip " in out and "$0.015," in out
 
     video = project() / "cut.mp4"
     plan = json.loads((project() / "cut.json").read_text())
@@ -309,3 +310,22 @@ def test_a_brief_404_on_download_keeps_the_job_and_never_resubmits(fake, monkeyp
     assert run() == 0  # the same job is downloaded, not paid for again
     assert f.count("video") == 6
     assert not list((project() / "clips").glob("*.job.json"))
+
+
+def test_unsent_clip_error_is_not_a_possible_charge():
+    from track_visualizer.music import not_sent
+    assert cli.clip_possibly_billed(not_sent("no key")) is False
+
+
+@needs_ffmpeg
+def test_cached_stills_then_missing_key_do_not_log_unsent_clips(fake, monkeypatch):
+    from track_visualizer.mischief import ClientOptions
+    f = fake()
+    assert run("--until", "stills") == 0
+    log = project() / "runs.jsonl"
+    before = log.read_text()
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(cli, "connect", lambda args: cli.Api(api_key="", base_url=f.base, opts=ClientOptions()))
+    assert run() == 1
+    assert log.read_text() == before
+    assert f.count("video") == 0

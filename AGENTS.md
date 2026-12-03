@@ -17,7 +17,7 @@ Checked against the OpenRouter models API on 2026-12-01. Check again before rely
 | Use | Model | Endpoint | Price | Status |
 | --- | --- | --- | --- | --- |
 | Clips | `tbc/mischief-1` | `POST /api/v1/videos`, async | 0.5 cents per second at 480p, 1 cent at 720p | Tested (beat-cutter: 40 of 40 clips, $0.015 each) |
-| Music | `google/lyria-3-clip-preview` | `/api/v1/chat/completions`, `stream: true`, `modalities: ["text","audio"]`, `audio: {"format":"pcm16"}` | $0.04 per 30 s clip (the models list says 0; the price is in the description) | Tested in beat-cutter: returned MP3 despite pcm16, `usage.cost` $0.04 in the stream |
+| Music | `google/lyria-3-clip-preview` | `/api/v1/chat/completions`, `stream: true`, `modalities: ["text","audio"]`; the CLI omits `audio.format` | $0.04 per 30 s clip (the models list says 0; the price is in the description) | Tested in beat-cutter: returned MP3 (including a probe that requested pcm16), `usage.cost` $0.04 in the stream |
 | Stills | `google/gemini-3-pro-image` | `/api/v1/chat/completions`, `modalities: ["image","text"]`, `image_config.aspect_ratio: "16:9"` | about $0.14 | Tested 2026-12-01 in the other kits ($0.138) |
 | Director | `google/gemini-3.5-flash-lite` | `/api/v1/chat/completions`, `response_format: {"type":"json_object"}` | $0.30 per million input tokens, $2.50 per million output | Untested with a key in this kit |
 

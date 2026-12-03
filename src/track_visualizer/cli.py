@@ -339,9 +339,10 @@ class Run:
             try:
                 make_clip(job, job.photo, out, self.bill, self.log, self.api.opts)
             except Exception as err:
-                append_log(self.log, {"kind": "clip", "status": "failed", "key": job.key, "prompt": job.prompt,
-                                      "possibly_billed": clip_possibly_billed(err),
-                                      "estimated_cost_usd": job.estimated_cost_usd, "error": str(err)[:300]})
+                if getattr(err, "sent", True) is not False:
+                    append_log(self.log, {"kind": "clip", "status": "failed", "key": job.key, "prompt": job.prompt,
+                                          "possibly_billed": clip_possibly_billed(err),
+                                          "estimated_cost_usd": job.estimated_cost_usd, "error": str(err)[:300]})
                 if guard.failed(err):
                     print(f"  stopping the batch after: {err}", file=sys.stderr)
                 raise
@@ -425,6 +426,8 @@ class Run:
 
 def clip_possibly_billed(err: BaseException) -> bool:
     """Free only when the submit was clearly refused or the job ended failed, cancelled or expired."""
+    if getattr(err, "sent", True) is False:
+        return False
     if getattr(err, "phase", None) == "submit":
         return bool(getattr(err, "may_be_billed", False))
     job = getattr(err, "job", None)
