@@ -117,6 +117,8 @@ def make_clip(job: ClipJob, still: Path, out: Path, bill: Bill, log: Path, opts:
                      "duration": job.duration, "resolution": job.resolution, "job_id": finished.get("id"),
                      "cost_usd": cost, "estimated_cost_usd": job.estimated_cost_usd,
                      "wall_time_s": round(time.monotonic() - started, 1)})
+    amount = f"${job.estimated_cost_usd:.3f} estimated" if cost is None else f"${cost:.3f}"
+    print(f"  clip {job.key}: {amount}, {time.monotonic() - started:.1f} s" + (" (resumed; no new charge)" if resumed else ""))
 
 
 def unclear(out: Path, bill: Bill, estimate_usd: float, err: Exception) -> None:
